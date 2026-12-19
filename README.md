@@ -29,6 +29,9 @@ dashboard to Codex through its plugin and hook interfaces.
 
 The board reads local Codex session records. Cost estimates use published
 standard API rates for supported models. Actual subscription charges can differ.
+The pricing table covers publicly priced GPT-5 and GPT-6 text models, including
+Codex variants, using [OpenAI's standard rates](https://developers.openai.com/api/docs/pricing).
+Unpublished model rates and non-token tool fees cannot be estimated.
 Unpriced sessions are excluded from cost totals. Codex does not expose
 Claude's native prompt band, so this remix provides a browser dashboard.
 
