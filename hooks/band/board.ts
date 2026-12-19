@@ -112,7 +112,7 @@ const CSS = `:root{color-scheme:dark;--bg:#060606;--panel:#0c0c0c;--card:linear-
 .brand{display:flex;align-items:center;gap:10px;font:600 15px/1 ${MONO_CSS};padding:0 10px 24px}
 .logo{width:28px;height:32px;flex:none}.logo svg{width:100%;height:100%;display:block}
 .side-label{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:6px 10px}
-#projects{min-height:0;overflow-y:auto}
+#projects{min-height:0;overflow-y:auto;overflow-anchor:none}
 .nav-line{display:flex;align-items:center;border-radius:10px;min-width:0}
 .nav-line:hover,.nav-line.on{background:var(--track)}
 .nav-item,.toggle{background:none;color:var(--muted);font:inherit;border:0;cursor:pointer}
@@ -310,11 +310,16 @@ const APP = `(function () {
   function isOverview() { return state.node.kind === 'home' || state.node.kind === 'project' }
   function scope() { return state.node.rows }
   function select(item) {
+    var nav = byId('projects'), button = item.labelButton
+    var bounds = nav.getBoundingClientRect(), rect = button && nav.contains(button) ? button.getBoundingClientRect() : null
+    var anchor = rect && rect.bottom > bounds.top && rect.top < bounds.bottom ? rect.top : null
     state.node = item
     state.hidden = Object.create(null); state.q = byId('q').value = ''
     if (item.children.length) opened.add(item)
     render()
-    window.scrollTo(0, 0)
+    if (anchor !== null && item.labelButton) {
+      nav.scrollTop += item.labelButton.getBoundingClientRect().top - anchor
+    }
   }
 
   function sidebar() {
@@ -573,7 +578,8 @@ const APP = `(function () {
         task.onclick = function () {
           openPath(t.node)
           select(t.node)
-          byId('title').focus()
+          byId('title').focus({ preventScroll: true })
+          window.scrollTo(0, 0)
         }
       }
       task.title = task.textContent; bar.style.setProperty('--c', colorOf(t.project)); bar.style.width = Math.max(4, t.agentMinutes / max * 100) + '%'
@@ -749,7 +755,7 @@ const APP = `(function () {
     try {
       sessionStorage.setItem('ponytail-live-view', JSON.stringify({
         kind: state.node.kind, label: state.node.label, period: state.period,
-        metric: state.metric, q: state.q, scroll: window.scrollY
+        metric: state.metric, q: state.q, scroll: window.scrollY, navScroll: byId('projects').scrollTop
       }))
     } catch (e) {}
   }
@@ -770,7 +776,10 @@ const APP = `(function () {
       state.q = byId('q').value = view.q || ''
       document.querySelectorAll('[data-period]').forEach(function (b) { b.classList.toggle('on', +b.getAttribute('data-period') === state.period) })
       document.querySelectorAll('[data-metric]').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-metric') === state.metric) })
-      requestAnimationFrame(function () { window.scrollTo(0, view.scroll || 0) })
+      requestAnimationFrame(function () {
+        byId('projects').scrollTop = view.navScroll || 0
+        window.scrollTo(0, view.scroll || 0)
+      })
     }
   } catch (e) {}
   render()
