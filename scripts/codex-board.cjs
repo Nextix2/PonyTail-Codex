@@ -10,13 +10,17 @@ function list(dir) {
   return entries.flatMap(e => e.isDirectory() ? list(path.join(dir,e.name)) : e.name.endsWith('.jsonl') ? [path.join(dir,e.name)] : []);
 }
 async function readSession(file) {
-  let meta, model = '', tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {};
+  let meta, activity, model = '', tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {};
   const costDays = {};
   const lines = readline.createInterface({input:fs.createReadStream(file),crlfDelay:Infinity});
   for await (const line of lines) {
     let e; try { e=JSON.parse(line); } catch { continue; }
     const p=e.payload || {};
-    if(e.type==='session_meta') meta=p;
+    if((e.type==='event_msg' || e.type==='turn_context' || e.type==='response_item') && Number.isFinite(Date.parse(e.timestamp))) {
+      const stamp=new Date(e.timestamp).toISOString();
+      if(!activity || stamp>activity) activity=stamp;
+    }
+    if(e.type==='session_meta') meta={...p,timestamp:p.timestamp || e.timestamp};
     if(e.type==='turn_context') model=p.model || model;
     if(e.type==='event_msg' && p.type==='task_started') turns++;
     if(e.type==='event_msg' && p.type==='task_complete') ms+=Number(p.duration_ms)||0;
@@ -44,13 +48,18 @@ async function readSession(file) {
     }
   }
   if(!meta?.id || !Number.isFinite(Date.parse(meta.timestamp))) return null;
-  return {key:meta.id,parent:meta.parent_thread_id || '',started:meta.timestamp,project:meta.cwd || 'Unknown',name:meta.id,
+  return {key:meta.id,parent:meta.parent_thread_id || '',started:meta.timestamp,activity,project:meta.cwd || 'Unknown',name:meta.id,
     model, turns,tokens,agentMinutes:ms/60000,cost:priced ? cost : null,costPartial:unknown && priced,costDays,reuse:null,tests:'',level:''};
 }
-async function render(home, cache = new Map()) {
+async function render(home, cache = new Map(), diagnostics) {
   const tasks=[];
   const present=new Set();
-  for(const file of [...list(path.join(home,'sessions')), ...list(path.join(home,'archived_sessions'))]) {
+  const codexState=require('./codex-state.cjs');
+  const indexed=codexState.indexedThreads(home);
+  const files=new Set([...list(path.join(home,'sessions')), ...list(path.join(home,'archived_sessions'))]);
+  for(const t of indexed) if(t.file && fs.existsSync(t.file)) files.add(path.resolve(t.file));
+  let rejected=0, unreadable=0;
+  for(const file of files) {
     try {
       present.add(file);
       const stat=fs.statSync(file), signature=stat.size+':'+stat.mtimeMs;
@@ -60,10 +69,21 @@ async function render(home, cache = new Map()) {
         cache.set(file,entry);
       }
       if(entry.task) tasks.push(entry.task);
-    } catch(e) { console.error('Skipped unreadable session:',e.message); }
+      else rejected++;
+    } catch(e) { unreadable++; console.error('Skipped unreadable session:',e.message); }
   }
+  const found=new Set(tasks.map(t=>t.key));
+  let indexedOnly=0;
+  for(const t of indexed) {
+    if(found.has(t.id) || !t.id || !t.started) continue;
+    indexedOnly++; found.add(t.id);
+    tasks.push({key:t.id,parent:t.parent || '',started:t.started,activity:t.activity,project:t.project || 'Unknown',name:t.title || t.id,
+      threadTitle:t.title,model:t.model || '',turns:0,tokens:0,agentMinutes:0,cost:null,usageUnavailable:true,
+      reuse:null,tests:'',level:''});
+  }
+  if(diagnostics) Object.assign(diagnostics,{home,discovered:files.size,accepted:tasks.length-indexedOnly,
+    rejected:rejected,unreadable,indexedOnly,reason:rejected ? 'Missing session id or valid timestamp' : null});
   const claude=require('./claude-import.cjs');
-  const codexState=require('./codex-state.cjs');
   const state=codexState.threads(home), projects=codexState.projects(home);
   for(const task of tasks) {
     const current=state.get(task.key);
@@ -104,8 +124,10 @@ async function render(home, cache = new Map()) {
   const metadata=Object.fromEntries([...unique.values()].map(t=>[t.key,{
     kind:t.parent ? 'child' : 'chat', parent:t.parent || undefined, title:t.threadTitle || titles.get(t.key) || t.name
   }]));
-  const html=boardHtml([...unique.values()],Date.now(),JSON.stringify(metadata),projects)
+  let html=boardHtml([...unique.values()],Date.now(),JSON.stringify(metadata),projects)
     .replace('<p id="subtitle"></p>','<p id="subtitle"></p><small>Costs are estimated at standard API rates in USD. Subscription charges may differ. Unpriced models are excluded.</small>');
+  if(!unique.size) html=html.replace('<p id="subtitle"></p>',
+    '<p id="subtitle"></p><p>No Codex sessions were found. Run <code>node scripts/codex-board.cjs --diagnose</code> from the plugin directory to check the data location.</p>');
   return html;
 }
 async function generate(home, output) {
@@ -117,6 +139,10 @@ async function generate(home, output) {
 module.exports={list,readSession,render,generate};
 if(require.main===module) (async()=>{
   const home=process.env.CODEX_HOME || path.join(os.homedir(),'.codex');
+  if(process.argv[2]==='--diagnose') {
+    const diagnostics={}; await render(home,new Map(),diagnostics);
+    console.log(JSON.stringify(diagnostics,null,2)); return;
+  }
   const output=path.resolve(process.argv[2] || path.join(home,'ponytail-board.html'));
   await generate(home,output);
   console.log(output);

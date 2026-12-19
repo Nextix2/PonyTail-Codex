@@ -3,7 +3,21 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
-const {createLiveServer,fingerprint}=require('../scripts/codex-live.cjs');
+const {createLiveServer,fingerprint,startAvailable}=require('../scripts/codex-live.cjs');
+
+test('occupied ports fall back to an available loopback port',async()=>{
+  const home=fs.mkdtempSync(path.join(os.tmpdir(),'pt-port-'));
+  const first=createLiveServer(home), second=createLiveServer(home);
+  try {
+    const port=await first.start(0);
+    const next=await startAvailable(second,port);
+    assert.notEqual(next,port);
+    assert.equal((await fetch('http://127.0.0.1:'+next+'/')).status,200);
+  } finally {
+    await Promise.all([first,second].filter(x=>x.server.listening).map(x=>new Promise(r=>x.server.close(r))));
+    fs.rmSync(home,{recursive:true,force:true});
+  }
+});
 test('live board detects session updates',async()=>{
   const home=fs.mkdtempSync(path.join(os.tmpdir(),'pt-live-'));
   const live=createLiveServer(home);

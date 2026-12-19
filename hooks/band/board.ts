@@ -22,10 +22,12 @@ export const fmtTokens = (n: number) =>
 export type Task = {
   key: string
   started: string
+  activity?: string
   project: string
   name: string
   cost: number | null
   costPartial?: boolean
+  usageUnavailable?: boolean
   costDays?: Record<string, { cost: number | null, unpriced: boolean }>
   turns: number
   agentMinutes: number
@@ -254,6 +256,7 @@ const APP = `(function () {
   function metricTotal(list, metric) {
     if (metric === METRICS.sessions && isOverview()) return threadCount(list)
     if (state.node.kind === 'agent' && !state.node.rows.length) return null
+    if ((metric === METRICS.time || metric === METRICS.tokens) && list.length && list.every(function (t) { return t.usageUnavailable })) return null
     if (metric === METRICS.tokens && list.some(function (t) { return t.tokens === null })) return null
     return metric === METRICS.cost ? costSummary(list).total : total(list, metric.pick)
   }
@@ -271,18 +274,19 @@ const APP = `(function () {
     for (var i = 0; i < n; i++) { out.push(dayKey(date)); date.setDate(date.getDate() - 1) }
     return out.reverse()
   }
-  function inDays(list, keys) { return list.filter(function (t) { return keys.indexOf(t.started.slice(0, 10)) >= 0 }) }
+  function activityDay(t) { return (t.activity || t.started).slice(0, 10) }
+  function inDays(list, keys) { return list.filter(function (t) { return keys.indexOf(activityDay(t)) >= 0 }) }
   // Codex usage can occur long after a chat was created. Attribute cost to the usage day.
   function metricRows(list, keys, metric) {
     if (metric !== METRICS.cost) return inDays(list, keys)
     return list.flatMap(function (t) {
       if (!t.costDays || !Object.keys(t.costDays).length) return inDays([t], keys)
       return keys.filter(function (k) { return Object.prototype.hasOwnProperty.call(t.costDays, k) }).map(function (k) {
-        return Object.assign({}, t, { started: k + 'T12:00:00Z', cost: t.costDays[k].cost, costPartial: t.costDays[k].unpriced && t.costDays[k].cost !== null })
+        return Object.assign({}, t, { started: k + 'T12:00:00Z', activity: k + 'T12:00:00Z', cost: t.costDays[k].cost, costPartial: t.costDays[k].unpriced && t.costDays[k].cost !== null })
       })
     })
   }
-  function perDay(list, keys, pick) { return keys.map(function (k) { return total(list.filter(function (t) { return t.started.slice(0, 10) === k }), pick) }) }
+  function perDay(list, keys, pick) { return keys.map(function (k) { return total(list.filter(function (t) { return activityDay(t) === k }), pick) }) }
   function avg(values, r) { return values.map(function (_, i) { var a = values.slice(Math.max(0, i - r), i + r + 1); return a.reduce(add, 0) / a.length }) }
   // Monotone cubic through the points (as d3's curveMonotoneX): flat at peaks and valleys, never past a point.
   function smooth(p) {
@@ -459,7 +463,7 @@ const APP = `(function () {
     }
     var dayHasPrice = new Map()
     if (M === METRICS.cost) cur.forEach(function (t) {
-      var day = t.started.slice(0, 10)
+      var day = activityDay(t)
       dayHasPrice.set(day, dayHasPrice.get(day) || t.cost !== null)
     })
     var y = function (v) { return base - v / max * (base - top) }, acc = keys.map(function () { return 0 }), shapes = []
@@ -475,7 +479,7 @@ const APP = `(function () {
     svg('path', { d: last.top, 'class': 'top-line', 'stroke-width': 1.2 }, box)
     // One dot per session on the axis, at its hour of the day.
     cur.forEach(function (t) {
-      var k = keys.indexOf(t.started.slice(0, 10)), hour = (+t.started.slice(11, 13) || 12) / 24
+      var k = keys.indexOf(activityDay(t)), hour = (+(t.activity || t.started).slice(11, 13) || 12) / 24
       svg('circle', { cx: Math.min(W - 4, Math.max(4, x(k) + (hour - .5) * W / n)), cy: base + 22, r: 3.2, fill: colorOf(t.project) }, box)
     })
     var hover = svg('line', { y1: top - 12, y2: base, 'class': 'hover-line', visibility: 'hidden' }, box)
@@ -523,6 +527,7 @@ const APP = `(function () {
     return { name: item.label, node: item, project: main.project, started: first(rows), model: model,
       turns: total(rows, function (t) { return t.turns }), agentMinutes: total(rows, function (t) { return t.agentMinutes }),
       tokens: total(rows, METRICS.tokens.pick), cost: costSummary(pricedRows).total, tests: tests, level: main.level,
+      usageUnavailable: rows.every(function (t) { return t.usageUnavailable }),
       snapshots: main.snapshots, runs: item.kind === 'batch' && rows.length, agents: agents.length ? agents : undefined }
   }
 
@@ -585,7 +590,7 @@ const APP = `(function () {
       task.title = task.textContent; bar.style.setProperty('--c', colorOf(t.project)); bar.style.width = Math.max(4, t.agentMinutes / max * 100) + '%'
       name.append(task, h('div', 'sub', parts.filter(Boolean).join(' · ')), bar)
       tests.append(t.runs || !t.tests && t.level === 'import' ? h('span', 'sub', '–') : pill(t.tests))
-      tr.append(name, h('td', 'r num', time(t.agentMinutes * 60000)), h('td', 'r num', money(t.cost)), h('td', 'r num', tok(t.tokens)), h('td', 'r num', String(t.turns)), tests)
+      tr.append(name, h('td', 'r num', t.usageUnavailable ? 'Unknown' : time(t.agentMinutes * 60000)), h('td', 'r num', money(t.cost)), h('td', 'r num', t.usageUnavailable ? 'Unknown' : tok(t.tokens)), h('td', 'r num', t.usageUnavailable ? 'Unknown' : String(t.turns)), tests)
       for (var i = 1; i < 5; i++) tr.cells[i].dataset.label = byId('item').parentNode.cells[i].textContent
       body.append(tr)
       if (t.snapshots) {
@@ -642,7 +647,7 @@ const APP = `(function () {
     byId('h-streak').textContent = plural(streak, 'day')
     byId('h-streak-sub').textContent = 'longest ' + plural(longest, 'day')
     var cur = inDays(list, days(span())), byDay = {}, best = null
-    cur.forEach(function (t) { var k = t.started.slice(0, 10); byDay[k] = (byDay[k] || 0) + t.agentMinutes; if (!best || t.agentMinutes > best.agentMinutes) best = t })
+    cur.forEach(function (t) { var k = activityDay(t); byDay[k] = (byDay[k] || 0) + t.agentMinutes; if (!best || t.agentMinutes > best.agentMinutes) best = t })
     var busiest = Object.keys(byDay).sort(function (a, b) { return byDay[b] - byDay[a] })[0], facts = byId('facts'); facts.textContent = ''
     if (isOverview()) {
       var groups = new Set(cur.map(function (t) { return t.root.node })), range = days(span())

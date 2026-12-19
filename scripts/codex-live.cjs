@@ -7,7 +7,9 @@ const {list,render}=require('./codex-board.cjs');
 
 function fingerprint(home) {
   const claude=require('./claude-import.cjs');
+  const {indexedThreads}=require('./codex-state.cjs');
   const files=[...list(path.join(home,'sessions')),...list(path.join(home,'archived_sessions')),
+    ...indexedThreads(home).map(t=>t.file).filter(Boolean),
     path.join(home,'session_index.jsonl'),path.join(home,'ponytail-claude-import'),
     path.join(home,'state_5.sqlite'),path.join(home,'state_5.sqlite-wal'),
     ...(claude.enabled(home) ? claude.files() : [])].sort();
@@ -69,18 +71,32 @@ function createLiveServer(home) {
   server.on('close',()=>clearInterval(timer));
   async function start(port=4173) {
     await refresh();
-    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',resolve);});
+    await new Promise((resolve,reject)=>{
+      const onError=e=>reject(e);
+      server.once('error',onError);
+      server.listen(port,'127.0.0.1',()=>{server.removeListener('error',onError);resolve();});
+    });
     timer=setInterval(()=>refresh().catch(e=>console.error('Refresh failed:',e.message)),15000);
     timer.unref();
     return server.address().port;
   }
   return {server,start,refresh};
 }
-module.exports={fingerprint,livePage,createLiveServer};
+async function startAvailable(live, port) {
+  for(let offset=0;offset<10 && port+offset<=65535;offset++) {
+    try { return await live.start(port+offset); }
+    catch(e) { if(e.code!=='EADDRINUSE') throw e; }
+  }
+  throw new Error('No available port near '+port+'. Try a different port, e.g. node scripts/codex-live.cjs 4300.');
+}
+module.exports={fingerprint,livePage,createLiveServer,startAvailable};
 if(require.main===module) {
   const home=process.env.CODEX_HOME || path.join(os.homedir(),'.codex');
   const port=Number(process.argv[2] || 4173);
   if(!Number.isInteger(port) || port<0 || port>65535) {console.error('Invalid port');process.exitCode=1;}
-  else createLiveServer(home).start(port).then(p=>console.log('Ponytail live board: http://127.0.0.1:'+p+'/'))
+  else startAvailable(createLiveServer(home),port).then(p=>{
+    if(p!==port) console.log('Port '+port+' is occupied; using '+p+' instead.');
+    console.log('Ponytail live board: http://127.0.0.1:'+p+'/');
+  })
     .catch(e=>{console.error(e.message);process.exitCode=1;});
 }

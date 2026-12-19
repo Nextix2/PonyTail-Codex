@@ -36,14 +36,26 @@ Claude's native prompt band, so this remix provides a browser dashboard.
 
 Requires Codex with local plugin support and **Node.js 22.18+**.
 
+### Windows download
+
+[Download Ponytail for Codex (ZIP)](https://github.com/Nextix2/PonyTail-Codex/archive/refs/heads/main.zip)
+and extract it. Open **Install-Ponytail.cmd** in the extracted folder.
+Restart Codex and review the hooks when prompted. Keep the extracted folder
+available for the local marketplace.
+
+### GitHub marketplace (recommended for updates)
+
 ```powershell
-codex plugin marketplace add Nextix2/PonyTail-Codex
+codex plugin marketplace add Nextix2/PonyTail-Codex; if ($LASTEXITCODE -eq 0) { codex plugin add ponytail-codex@ponytail-local }
 ```
 
-Open the Codex **Plugins Directory**, select **Ponytail Local**, and install
-**Ponytail for Codex**. Review and trust the plugin hooks when prompted,
+Review and trust the plugin hooks when prompted,
 then start a new session. Disable any other Ponytail plugin to avoid
 competing hooks.
+
+For an existing GitHub marketplace installation, run
+`codex plugin marketplace upgrade ponytail-local` followed by
+`codex plugin add ponytail-codex@ponytail-local`.
 
 For a local checkout, add the repository directory instead:
 
@@ -109,6 +121,8 @@ to the repository and its PR tooling.
 
 The board checks local session files every 15 seconds. The page checks for
 updates every 10 seconds and restores your selected view after refresh.
+The period filter includes threads by their most recent activity. Session time
+and tokens are lifetime totals for those threads. API cost is grouped by usage day.
 The server listens on loopback only. Its pages contain local project paths
 and session identifiers.
 
@@ -120,6 +134,14 @@ node scripts/codex-live.cjs
 
 Open the printed local URL. Use `node scripts/codex-live.cjs 4174` for another
 port and Ctrl+C to stop the server. Restart it after editing source code.
+If the default port is occupied, the board tries the next available port.
+Open the exact URL printed by the command on the same computer that runs Codex.
+
+If the board is empty, run `node scripts/codex-board.cjs --diagnose` from the
+plugin directory. It reports the resolved Codex home, discovered and rejected
+session files, and threads recovered from the local state database. Set
+`CODEX_HOME` to your actual Codex data directory before launching if needed.
+Diagnostic output contains local paths. Review it before sharing.
 
 For a static snapshot, run `node scripts/codex-board.cjs preview.html`.
 

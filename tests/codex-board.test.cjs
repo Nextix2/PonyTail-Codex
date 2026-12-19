@@ -5,6 +5,32 @@ const os=require('node:os');
 const path=require('node:path');
 const {readSession,generate}=require('../scripts/codex-board.cjs');
 
+test('uses the event timestamp and recovers indexed threads without rollouts',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-index-'));
+  try {
+    fs.mkdirSync(path.join(dir,'sessions'));
+    const file=path.join(dir,'sessions','a.jsonl');
+    fs.writeFileSync(file,[
+      {timestamp:'2026-01-02T00:00:00Z',type:'session_meta',payload:{id:'present'}},
+      {timestamp:'2026-01-05T00:00:00Z',type:'event_msg',payload:{type:'task_started'}}
+    ].map(JSON.stringify).join('\n'));
+    const resumed=await readSession(file);
+    assert.equal(resumed.started,'2026-01-02T00:00:00Z');
+    assert.equal(resumed.activity,'2026-01-05T00:00:00.000Z');
+    const {DatabaseSync}=require('node:sqlite');
+    const db=new DatabaseSync(path.join(dir,'state_5.sqlite'));
+    db.exec("CREATE TABLE threads (id TEXT, rollout_path TEXT, cwd TEXT, name TEXT, thread_source TEXT, created_at INTEGER)");
+    db.prepare("INSERT INTO threads VALUES (?,?,?,?,?,?)").run('missing','missing.jsonl','Example','Recovered','user',1767312000);
+    db.close();
+    const diagnostics={};
+    const html=await require('../scripts/codex-board.cjs').render(dir,new Map(),diagnostics);
+    assert.equal(diagnostics.indexedOnly,1);
+    assert.equal(diagnostics.accepted,1);
+    assert.match(html,/Recovered/);
+    assert.match(html,/usageUnavailable/);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
+
 test('retains priced usage across model changes and groups it by usage day',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-cost-'));
   try {

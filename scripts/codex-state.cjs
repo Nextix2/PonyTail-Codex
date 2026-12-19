@@ -31,6 +31,24 @@ function projects(home) {
   } catch { return []; }
   finally { if(db) db.close(); }
 }
+// The state database can retain user threads whose rollouts were moved or removed.
+function indexedThreads(home) {
+  const file=path.join(home,'state_5.sqlite');
+  if(!fs.existsSync(file)) return [];
+  let db;
+  try {
+    const {DatabaseSync}=require('node:sqlite');
+    db=new DatabaseSync(file,{readOnly:true});
+    return db.prepare('SELECT * FROM threads').all().filter(t=>t.thread_source==='user' || (!t.thread_source && t.has_user_event))
+      .map(t=>({id:t.id, file:t.rollout_path, project:normalize(t.cwd), title:t.name || t.title,
+        parent:t.attached_thread_parent_id, model:t.model,
+        activity:Number(t.updated_at_ms) > 0 && Number(t.updated_at_ms) < 8640000000000000
+          ? new Date(Number(t.updated_at_ms)).toISOString() : null,
+        started:Number(t.created_at_ms) > 0 ? new Date(Number(t.created_at_ms)).toISOString()
+          : Number(t.created_at) > 0 ? new Date(Number(t.created_at)*1000).toISOString() : null}));
+  } catch { return []; }
+  finally { if(db) db.close(); }
+}
 function matchProject(dir, registered) {
   const current=normalize(dir).toLowerCase();
   if(!current) return null;
@@ -42,4 +60,4 @@ function matchProject(dir, registered) {
   const matches=registered.filter(p=>p.name.toLowerCase()===base);
   return matches.length===1 ? matches[0] : null;
 }
-module.exports={normalize,threads,projects,matchProject};
+module.exports={normalize,threads,projects,matchProject,indexedThreads};
