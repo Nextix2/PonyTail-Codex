@@ -42,6 +42,8 @@ test('Codex session metrics render in the upstream board',async()=>{
     await generate(dir,out);
     const html=fs.readFileSync(out,'utf8');
     assert.match(html,/board-data/);
+    assert.match(html,/measured in Codex/);
+    assert.match(html,/github.com\/Nextix2\/PonyTail-Codex/);
     assert.match(html,/gpt-test/);
     assert.doesNotMatch(html,/<unsafe>/);
     const data=JSON.parse(html.match(/<script type="application\/json" id="board-data">([\s\S]*?)<\/script>/)[1]);
