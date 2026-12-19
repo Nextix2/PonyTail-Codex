@@ -154,6 +154,8 @@ Open the printed local URL. Use `node scripts/codex-live.cjs 4174` for another
 port and Ctrl+C to stop the server. Restart it after editing source code.
 If the default port is occupied, the board tries the next available port.
 Open the exact URL printed by the command on the same computer that runs Codex.
+Relaunching the board stops the previous Ponytail server for the same Codex
+home automatically. Unrelated servers are left running.
 
 If the board is empty, run `node scripts/codex-board.cjs --diagnose` from the
 plugin directory. It reports the resolved Codex home, discovered and rejected

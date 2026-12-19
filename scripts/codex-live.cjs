@@ -2,7 +2,7 @@ const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
-const {createHash}=require('node:crypto');
+const {createHash,randomBytes}=require('node:crypto');
 const {list,render}=require('./codex-board.cjs');
 
 function fingerprint(home) {
@@ -43,7 +43,7 @@ function livePage(html, revision) {
   </script>`;
   return html.replace('</body>',script+'</body>');
 }
-function createLiveServer(home) {
+function createLiveServer(home, shutdownToken) {
   const cache=new Map();
   let revision='', page='', pending;
   async function refresh() {
@@ -61,6 +61,15 @@ function createLiveServer(home) {
     if(!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '')) {res.writeHead(403).end();return;}
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
+    if(req.url==='/shutdown' && req.method==='POST') {
+      if(!shutdownToken || req.headers.origin || req.headers.authorization!=='Bearer '+shutdownToken) {
+        res.writeHead(403).end();return;
+      }
+      res.setHeader('Connection','close');
+      res.once('finish',()=>{ server.close(); server.closeIdleConnections?.(); });
+      res.writeHead(200).end('Stopping');
+      return;
+    }
     if(req.method!=='GET') {res.writeHead(405).end();return;}
     if(!page) {res.writeHead(503).end('Loading');return;}
     if(req.url==='/revision') {res.writeHead(200,{'Content-Type':'text/plain'}).end(revision);return;}
@@ -82,6 +91,44 @@ function createLiveServer(home) {
   }
   return {server,start,refresh};
 }
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function readInstance(file) {
+  try { return JSON.parse(fs.readFileSync(file,'utf8')); } catch { return null; }
+}
+function releaseInstance(file, token) {
+  if(readInstance(file)?.token===token) {
+    try { fs.unlinkSync(file); } catch {}
+  }
+}
+// Only stop a server that proves possession of this Codex home's private token.
+async function claimInstance(home) {
+  fs.mkdirSync(home,{recursive:true});
+  const file=path.join(home,'ponytail-board-server.json');
+  const token=randomBytes(32).toString('hex');
+  for(let attempt=0;attempt<120;attempt++) {
+    try {
+      const fd=fs.openSync(file,'wx',0o600);
+      try { fs.writeFileSync(fd,JSON.stringify({pid:process.pid,token,port:0})); }
+      finally { fs.closeSync(fd); }
+      return {file,token};
+    } catch(e) { if(e.code!=='EEXIST') throw e; }
+    const old=readInstance(file);
+    if(old?.token && Number.isInteger(old.pid) && old.pid>0) {
+      let alive=true;
+      try { process.kill(old.pid,0); } catch(e) { if(e.code==='ESRCH') alive=false; }
+      if(!alive) { releaseInstance(file,old.token); continue; }
+      if(Number.isInteger(old.port) && old.port>0 && old.port<=65535) {
+        try {
+          await fetch('http://127.0.0.1:'+old.port+'/shutdown',{
+            method:'POST',headers:{Authorization:'Bearer '+old.token},signal:AbortSignal.timeout(2000)
+          });
+        } catch {}
+      }
+    }
+    await sleep(100);
+  }
+  throw new Error('The previous Ponytail board did not stop. Close it with Ctrl+C and try again.');
+}
 async function startAvailable(live, port) {
   for(let offset=0;offset<10 && port+offset<=65535;offset++) {
     try { return await live.start(port+offset); }
@@ -89,12 +136,25 @@ async function startAvailable(live, port) {
   }
   throw new Error('No available port near '+port+'. Try a different port, e.g. node scripts/codex-live.cjs 4300.');
 }
-module.exports={fingerprint,livePage,createLiveServer,startAvailable};
+module.exports={fingerprint,livePage,createLiveServer,startAvailable,claimInstance};
 if(require.main===module) {
   const home=process.env.CODEX_HOME || path.join(os.homedir(),'.codex');
   const port=Number(process.argv[2] || 4173);
   if(!Number.isInteger(port) || port<0 || port>65535) {console.error('Invalid port');process.exitCode=1;}
-  else startAvailable(createLiveServer(home),port).then(p=>{
+  else (async()=>{
+    const instance=await claimInstance(home);
+    const cleanup=()=>releaseInstance(instance.file,instance.token);
+    process.once('exit',cleanup);
+    const live=createLiveServer(home,instance.token);
+    for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{
+      live.server.close(()=>process.exit(0));
+      live.server.closeIdleConnections?.();
+      setTimeout(()=>process.exit(0),2000).unref();
+    });
+    const p=await startAvailable(live,port);
+    fs.writeFileSync(instance.file,JSON.stringify({pid:process.pid,token:instance.token,port:p}),{mode:0o600});
+    return p;
+  })().then(p=>{
     if(p!==port) console.log('Port '+port+' is occupied; using '+p+' instead.');
     console.log('Ponytail live board: http://127.0.0.1:'+p+'/');
   })
