@@ -27,6 +27,7 @@ export type Task = {
   name: string
   cost: number | null
   costPartial?: boolean
+  unpricedModels?: string[]
   usageUnavailable?: boolean
   costDays?: Record<string, { cost: number | null, unpriced: boolean }>
   turns: number
@@ -242,7 +243,7 @@ const APP = `(function () {
   function dur(min) { return min < 60 ? min + 'm' : Math.floor(min / 60) + 'h ' + (min % 60) + 'm' }
   function time(ms) { var s = Math.round(ms / 1000); return s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm ' + (s % 60) + 's' : dur(Math.round(s / 60)) }
   function tok(n) { return n === null ? 'Unknown' : n < 1000 ? String(Math.round(n)) : n < 1e6 ? +(n / 1e3).toFixed(1) + 'k' : +(n / 1e6).toFixed(1) + 'M' }
-  function money(n) { return n === null ? 'Unknown' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
+  function money(n) { return n === null ? 'Unknown' : n > 0 && n < .005 ? '<$0.01' : '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }
   function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's') }
   function add(a, b) { return a + b }
   var METRICS = {
@@ -527,6 +528,8 @@ const APP = `(function () {
     return { name: item.label, node: item, project: main.project, started: first(rows), model: model,
       turns: total(rows, function (t) { return t.turns }), agentMinutes: total(rows, function (t) { return t.agentMinutes }),
       tokens: total(rows, METRICS.tokens.pick), cost: costSummary(pricedRows).total, tests: tests, level: main.level,
+      costPartial: pricedRows.some(function (t) { return t.costPartial || t.cost === null }) && costSummary(pricedRows).total !== null,
+      unpricedModels: Array.from(new Set(rows.flatMap(function (t) { return t.unpricedModels || [] }))),
       usageUnavailable: rows.every(function (t) { return t.usageUnavailable }),
       snapshots: main.snapshots, runs: item.kind === 'batch' && rows.length, agents: agents.length ? agents : undefined }
   }
@@ -590,7 +593,10 @@ const APP = `(function () {
       task.title = task.textContent; bar.style.setProperty('--c', colorOf(t.project)); bar.style.width = Math.max(4, t.agentMinutes / max * 100) + '%'
       name.append(task, h('div', 'sub', parts.filter(Boolean).join(' · ')), bar)
       tests.append(t.runs || !t.tests && t.level === 'import' ? h('span', 'sub', '–') : pill(t.tests))
-      tr.append(name, h('td', 'r num', t.usageUnavailable ? 'Unknown' : time(t.agentMinutes * 60000)), h('td', 'r num', money(t.cost)), h('td', 'r num', t.usageUnavailable ? 'Unknown' : tok(t.tokens)), h('td', 'r num', t.usageUnavailable ? 'Unknown' : String(t.turns)), tests)
+      var costCell = h('td', 'r num', money(t.cost))
+      costCell.title = t.cost === null ? (t.unpricedModels && t.unpricedModels.length ? 'Unpriced model: ' + t.unpricedModels.join(', ') : 'No priced usage recorded')
+        : '$' + t.cost.toFixed(6) + ' estimated' + (t.costPartial ? ' · known prices only' : '')
+      tr.append(name, h('td', 'r num', t.usageUnavailable ? 'Unknown' : time(t.agentMinutes * 60000)), costCell, h('td', 'r num', t.usageUnavailable ? 'Unknown' : tok(t.tokens)), h('td', 'r num', t.usageUnavailable ? 'Unknown' : String(t.turns)), tests)
       for (var i = 1; i < 5; i++) tr.cells[i].dataset.label = byId('item').parentNode.cells[i].textContent
       body.append(tr)
       if (t.snapshots) {

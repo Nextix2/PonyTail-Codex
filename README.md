@@ -157,6 +157,9 @@ plugin directory. It reports the resolved Codex home, discovered and rejected
 session files, and threads recovered from the local state database. Set
 `CODEX_HOME` to your actual Codex data directory before launching if needed.
 Diagnostic output contains local paths. Review it before sharing.
+The diagnostic also lists unpriced model IDs and the number of sessions
+without token usage. Hover over a cost cell for its estimate or missing-price
+reason. ChatGPT subscriptions do not provide actual per-session API bills.
 
 For a static snapshot, run `node scripts/codex-board.cjs preview.html`.
 

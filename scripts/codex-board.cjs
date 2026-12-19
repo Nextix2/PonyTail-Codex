@@ -9,8 +9,9 @@ function list(dir) {
   let entries; try { entries = fs.readdirSync(dir, {withFileTypes:true}); } catch { return []; }
   return entries.flatMap(e => e.isDirectory() ? list(path.join(dir,e.name)) : e.name.endsWith('.jsonl') ? [path.join(dir,e.name)] : []);
 }
-async function readSession(file) {
-  let meta, activity, model = '', tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {};
+async function readSession(file, fallbackModel = '') {
+  let meta, activity, model = fallbackModel, tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {}, usageEvents = 0;
+  const unpricedModels = new Set();
   const costDays = {};
   const lines = readline.createInterface({input:fs.createReadStream(file),crlfDelay:Infinity});
   for await (const line of lines) {
@@ -32,12 +33,13 @@ async function readSession(file) {
         if(Number.isFinite(total[key])) delta[key]=Math.max(0,total[key]-(reset ? 0 : previous[key] || 0));
       }
       if((delta.input_tokens || 0) + (delta.output_tokens || 0) > 0) {
+        usageEvents++;
         const last=p.info.last_token_usage;
         const long=last && last.input_tokens===delta.input_tokens && last.input_tokens>272000;
         const amount=estimate(model,delta,Boolean(long));
         const date=typeof e.timestamp==='string' && /^\d{4}-\d{2}-\d{2}/.test(e.timestamp) ? e.timestamp.slice(0,10) : meta?.timestamp?.slice(0,10);
         const bucket=date ? (costDays[date] ||= {cost:null,unpriced:false}) : null;
-        if(amount===null) { unknown=true; if(bucket) bucket.unpriced=true; }
+        if(amount===null) { unknown=true; unpricedModels.add(model || 'Unknown model'); if(bucket) bucket.unpriced=true; }
         else {
           cost+=amount; priced=true;
           if(bucket) bucket.cost=(bucket.cost || 0)+amount;
@@ -49,23 +51,27 @@ async function readSession(file) {
   }
   if(!meta?.id || !Number.isFinite(Date.parse(meta.timestamp))) return null;
   return {key:meta.id,parent:meta.parent_thread_id || '',started:meta.timestamp,activity,project:meta.cwd || 'Unknown',name:meta.id,
-    model, turns,tokens,agentMinutes:ms/60000,cost:priced ? cost : null,costPartial:unknown && priced,costDays,reuse:null,tests:'',level:''};
+    model, turns,tokens,agentMinutes:ms/60000,cost:priced ? cost : null,costPartial:unknown && priced,
+    unpricedModels:[...unpricedModels],usageEvents,costDays,reuse:null,tests:'',level:''};
 }
 async function render(home, cache = new Map(), diagnostics) {
   const tasks=[];
   const present=new Set();
   const codexState=require('./codex-state.cjs');
   const indexed=codexState.indexedThreads(home);
+  const fileKey=f=>process.platform==='win32' ? path.resolve(f).toLowerCase() : path.resolve(f);
+  const modelsByFile=new Map(indexed.filter(t=>t.file && t.model).map(t=>[fileKey(t.file),t.model]));
   const files=new Set([...list(path.join(home,'sessions')), ...list(path.join(home,'archived_sessions'))]);
   for(const t of indexed) if(t.file && fs.existsSync(t.file)) files.add(path.resolve(t.file));
   let rejected=0, unreadable=0;
   for(const file of files) {
     try {
       present.add(file);
-      const stat=fs.statSync(file), signature=stat.size+':'+stat.mtimeMs;
+      const stat=fs.statSync(file), fallbackModel=modelsByFile.get(fileKey(file)) || '';
+      const signature=stat.size+':'+stat.mtimeMs+':'+fallbackModel;
       let entry=cache.get(file);
       if(!entry || entry.signature!==signature) {
-        entry={signature,task:await readSession(file)};
+        entry={signature,task:await readSession(file,fallbackModel)};
         cache.set(file,entry);
       }
       if(entry.task) tasks.push(entry.task);
@@ -81,8 +87,14 @@ async function render(home, cache = new Map(), diagnostics) {
       threadTitle:t.title,model:t.model || '',turns:0,tokens:0,agentMinutes:0,cost:null,usageUnavailable:true,
       reuse:null,tests:'',level:''});
   }
-  if(diagnostics) Object.assign(diagnostics,{home,discovered:files.size,accepted:tasks.length-indexedOnly,
-    rejected:rejected,unreadable,indexedOnly,reason:rejected ? 'Missing session id or valid timestamp' : null});
+  if(diagnostics) {
+    const unpricedModels=Object.create(null);
+    for(const t of tasks) for(const m of t.unpricedModels || []) unpricedModels[m]=(unpricedModels[m] || 0)+1;
+    Object.assign(diagnostics,{home,discovered:files.size,accepted:tasks.length-indexedOnly,
+      rejected:rejected,unreadable,indexedOnly,unpricedModels,
+      sessionsWithoutUsage:tasks.filter(t=>!t.usageEvents).length,
+      reason:rejected ? 'Missing session id or valid timestamp' : null});
+  }
   const claude=require('./claude-import.cjs');
   const state=codexState.threads(home), projects=codexState.projects(home);
   for(const task of tasks) {

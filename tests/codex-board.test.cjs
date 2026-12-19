@@ -49,6 +49,21 @@ test('retains priced usage across model changes and groups it by usage day',asyn
     assert.equal(row.costDays['2026-01-02'].cost,row.cost);
   } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 });
+
+test('uses indexed model when a rollout lacks turn context and reports unpriced models',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-model-'));
+  try {
+    const file=path.join(dir,'session.jsonl');
+    fs.writeFileSync(file,[
+      {type:'session_meta',payload:{id:'test',timestamp:'2026-01-01T00:00:00Z'}},
+      {type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{input_tokens:1000000,output_tokens:0,total_tokens:1000000}}}}
+    ].map(JSON.stringify).join('\n'));
+    assert.equal((await readSession(file,'gpt-5.3-codex')).cost,1.75);
+    const unknown=await readSession(file,'unpriced-model');
+    assert.equal(unknown.cost,null);
+    assert.deepEqual(unknown.unpricedModels,['unpriced-model']);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
 test('Codex session metrics render in the upstream board',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-codex-'));
   try {
