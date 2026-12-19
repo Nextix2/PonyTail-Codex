@@ -9,6 +9,7 @@ function fingerprint(home) {
   const claude=require('./claude-import.cjs');
   const files=[...list(path.join(home,'sessions')),...list(path.join(home,'archived_sessions')),
     path.join(home,'session_index.jsonl'),path.join(home,'ponytail-claude-import'),
+    path.join(home,'state_5.sqlite'),path.join(home,'state_5.sqlite-wal'),
     ...(claude.enabled(home) ? claude.files() : [])].sort();
   const hash=createHash('sha256');
   for(const file of files) {

@@ -57,6 +57,15 @@ async function render(home, cache = new Map()) {
     } catch(e) { console.error('Skipped unreadable session:',e.message); }
   }
   const claude=require('./claude-import.cjs');
+  const state=require('./codex-state.cjs').threads(home);
+  for(const task of tasks) {
+    const current=state.get(task.key);
+    if(current) {
+      if(current.project) task.project=current.project;
+      if(current.parent) task.parent=current.parent;
+      if(current.title) task.threadTitle=current.title;
+    }
+  }
   if(claude.enabled(home)) for(const file of claude.files()) {
     try {
       const key='claude:'+file, stat=fs.statSync(file), signature=stat.size+':'+stat.mtimeMs;
@@ -84,7 +93,7 @@ async function render(home, cache = new Map()) {
     }
   } catch {}
   const metadata=Object.fromEntries([...unique.values()].map(t=>[t.key,{
-    kind:t.parent ? 'child' : 'chat', parent:t.parent || undefined, title:titles.get(t.key) || t.name
+    kind:t.parent ? 'child' : 'chat', parent:t.parent || undefined, title:t.threadTitle || titles.get(t.key) || t.name
   }]));
   const html=boardHtml([...unique.values()],Date.now(),JSON.stringify(metadata))
     .replace('<p id="subtitle"></p>','<p id="subtitle"></p><small>Costs are estimated at standard API rates in USD. Subscription charges may differ. Unpriced models are excluded.</small>');
