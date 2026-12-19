@@ -1,5 +1,5 @@
 // Embedded in the standalone board. Only use arguments and built-ins here.
-export function navigation(tasks) {
+export function navigation(tasks, registered) {
   function node(kind, label, rows) {
     return { kind: kind, label: label, rows: rows, children: [] }
   }
@@ -31,6 +31,13 @@ export function navigation(tasks) {
   var ordered = tasks.slice().sort(function (a, b) { return b.started.localeCompare(a.started) })
   var earliest = ordered.length ? ordered[ordered.length - 1].started : ''
   var owners = new Map(), projects = new Map()
+  ;(registered || []).forEach(function (p) {
+    if (!projects.has(p.root)) {
+      var project = node('project', p.root, [])
+      project.displayName = p.name || p.root
+      projects.set(p.root, project)
+    }
+  })
   var home = node('home', 'All projects', []), benchmarks = node('benchmarks', 'Benchmarks', [])
   var automated = node('automated', 'Automated runs', []), other = node('other', 'Unassigned', [])
   ordered.forEach(function (t) {

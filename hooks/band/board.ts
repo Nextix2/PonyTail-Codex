@@ -310,6 +310,7 @@ const APP = `(function () {
     var keys = days(span()), active = new Set(inDays(D.tasks, keys))
     nav.textContent = ''
     function visible(item) {
+        if (item.kind === 'project') return true
       if (item === tree.home || item === state.node || (item.kind === 'all' && item.rows.length)) return true
       if (item.owner ? active.has(item.owner) || inDays(item.rows, keys).length : item.rows.some(function (t) { return active.has(t) })) return true
       return item.children.some(visible)
@@ -336,7 +337,7 @@ const APP = `(function () {
       if (item.kind === 'project') {
         var dot = h('span', 'dot'); dot.style.setProperty('--c', colorOf(item.label)); label.append(dot)
       }
-      label.append(h('span', 'name', item.label))
+      label.append(h('span', 'name', item.displayName || item.label))
       var amount = children.length
       if (item.kind === 'home' || item.kind === 'project') amount = threadCount(inDays(item.rows, keys))
       if (item.kind === 'all') amount = active.size
@@ -715,7 +716,7 @@ const APP = `(function () {
     try { localStorage.setItem('ponytail-board-theme', next) } catch (e) {}
   })
 
-  var tree = (${navigation.toString()})(D.tasks)
+  var tree = (${navigation.toString()})(D.tasks, D.projects)
   state.node = tree.home
   var colors = Array.from(new Set(tree.projects.map(function (n) { return n.label }).concat(D.tasks.map(function (t) { return t.project }))))
   var recent = new Set(inDays(tree.home.rows, days(state.period)))
@@ -783,7 +784,7 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www
 
 const SEARCH_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'
 
-export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
+export function boardHtml(tasks: Task[], now: number, metadata = '', projects: { name: string, root: string }[] = []): string {
   const seg = (attr: string, items: [string, string][], on: string) =>
     items.map(([value, label]) => `<button type="button" data-${attr}="${value}"${value === on ? ' class="on"' : ''}>${label}</button>`).join('')
   return `<!doctype html><html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ponytail board</title><link rel="icon" href="${FAVICON}"><style>${CSS}</style></head>
@@ -807,6 +808,6 @@ export function boardHtml(tasks: Task[], now: number, metadata = ''): string {
 <footer>Measured by ponytail's band in Claude Code. Cost is the API-priced cost Claude Code reports (/cost), not a bill. Subagent details never add to the saved total. Separate subagent prices are unavailable.</footer>
 </main></div>
 <dialog id="share-dialog"><div class="dlg-head"><b>Share card</b><div class="dlg-actions"><button type="button" class="btn" id="save-png">Save PNG</button><button type="button" class="btn" id="save-svg">Save SVG</button><button type="button" class="btn" id="share-close">Close</button></div></div><div class="dlg-body">${CARD}</div></dialog>
-<script type="application/json" id="board-data">${json({ now, tasks: threads(tasks, metadata) })}</script>
+<script type="application/json" id="board-data">${json({ now, tasks: threads(tasks, metadata), projects })}</script>
 <script>${APP}</script></body></html>`
 }
