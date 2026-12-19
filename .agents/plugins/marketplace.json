@@ -1,0 +1,10 @@
+{
+  "name": "ponytail-local",
+  "interface": { "displayName": "Ponytail Local" },
+  "plugins": [{
+    "name": "ponytail-codex",
+    "source": "./",
+    "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+    "category": "Productivity"
+  }]
+}

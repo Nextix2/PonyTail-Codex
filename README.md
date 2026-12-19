@@ -1,2 +1,105 @@
-# PonyTail-Codex
-Ponytail but for Codex.
+<p align="center">
+  <img src="assets/logo-greenpt.svg" width="120" alt="Ponytail logo">
+</p>
+
+<h1 align="center">Ponytail for Codex</h1>
+
+<p align="center">
+  <b>The lazy senior developer, remixed for OpenAI Codex.</b><br>
+  Less code. Working software. A local dashboard for your Codex sessions.
+</p>
+
+<p align="center">
+  A community remix of <a href="https://github.com/DietrichGebert/ponytail">Dietrich Gebert's Ponytail</a> · MIT licensed
+</p>
+
+---
+
+Ponytail helps your agent reach for existing code, the standard library and
+the smallest complete solution. This remix brings the upstream skills and
+dashboard to Codex through its plugin and hook interfaces.
+
+## What’s inside
+
+- **Ponytail mode** — switch between lite, full, ultra and off.
+- **Review and audit** — inspect correctness, security, performance and unnecessary complexity.
+- **Debt and gain** — find shortcut comments and view the upstream benchmark.
+- **Task to PR** — follow the reviewed pull-request workflow.
+- **Live board** — browse projects and sessions, filter activity, and view tokens, elapsed time and estimated API costs.
+
+The board reads local Codex session records. Cost estimates use published
+standard API rates for supported models. Actual subscription charges can differ.
+Unpriced sessions are excluded from cost totals. Codex does not expose
+Claude's native prompt band, so this remix provides a browser dashboard.
+
+## Install
+
+Requires Codex with local plugin support and **Node.js 22.18+**.
+
+```powershell
+codex plugin marketplace add Nextix2/PonyTail-Codex
+```
+
+Open the Codex **Plugins Directory**, select **Ponytail Local**, and install
+**Ponytail for Codex**. Review and trust the plugin hooks when prompted,
+then start a new session. Disable any other Ponytail plugin to avoid
+competing hooks.
+
+For a local checkout, add the repository directory instead:
+
+```powershell
+codex plugin marketplace add "C:\path\to\PonyTail-Codex"
+```
+
+## Use
+
+Select a skill from Codex’s `$` picker. Examples
+
+| Skill | Purpose |
+| --- | --- |
+| `$ponytail-codex:ponytail full` | Activate full mode |
+| `$ponytail-codex:ponytail lite` | Use lite mode |
+| `$ponytail-codex:ponytail ultra` | Use ultra mode |
+| `$ponytail-codex:ponytail off` | Turn mode off |
+| `$ponytail-codex:ponytail-board` | Start the live dashboard |
+| `$ponytail-codex:ponytail-review` | Review a change |
+| `$ponytail-codex:ponytail-audit` | Audit a repository |
+| `$ponytail-codex:ponytail-debt` | Find shortcut comments |
+| `$ponytail-codex:ponytail-gain` | Show the upstream benchmark |
+| `$ponytail-codex:ponytail-task-to-pr` | Run the reviewed PR workflow |
+| `$ponytail-codex:ponytail-help` | Show command help |
+
+Mode switching requires trusted hooks. PR workflows require Git and access
+to the repository and its PR tooling.
+
+## Live dashboard
+
+The board checks local session files every 15 seconds. The page checks for
+updates every 10 seconds and restores your selected view after refresh.
+The server listens on loopback only. Its pages contain local project paths
+and session identifiers.
+
+You can also run it from a checkout
+
+```powershell
+node scripts/codex-live.cjs
+```
+
+Open the printed local URL. Use `node scripts/codex-live.cjs 4174` for another
+port and Ctrl+C to stop the server. Restart it after editing source code.
+
+For a static snapshot, run `node scripts/codex-board.cjs preview.html`.
+
+## Development
+
+```powershell
+npm test
+```
+
+## Credits
+
+Ponytail was created by [Dietrich Gebert](https://github.com/DietrichGebert).
+The original skills, artwork and dashboard are from
+[DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail).
+This repository is an independent Codex remix. See [LICENSE](LICENSE) for
+the original MIT license and copyright notice.

@@ -1,0 +1,97 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const readline = require('node:readline');
+const { execFile } = require('node:child_process');
+const { estimate } = require('./codex-pricing.cjs');
+
+function list(dir) {
+  let entries; try { entries = fs.readdirSync(dir, {withFileTypes:true}); } catch { return []; }
+  return entries.flatMap(e => e.isDirectory() ? list(path.join(dir,e.name)) : e.name.endsWith('.jsonl') ? [path.join(dir,e.name)] : []);
+}
+async function readSession(file) {
+  let meta, model = '', tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {};
+  const lines = readline.createInterface({input:fs.createReadStream(file),crlfDelay:Infinity});
+  for await (const line of lines) {
+    let e; try { e=JSON.parse(line); } catch { continue; }
+    const p=e.payload || {};
+    if(e.type==='session_meta') meta=p;
+    if(e.type==='turn_context') model=p.model || model;
+    if(e.type==='event_msg' && p.type==='task_started') turns++;
+    if(e.type==='event_msg' && p.type==='task_complete') ms+=Number(p.duration_ms)||0;
+    if(e.type==='event_msg' && p.type==='token_count' && p.info?.total_token_usage) {
+      const total=p.info.total_token_usage;
+      const reset=Number(total.total_tokens) < Number(previous.total_tokens);
+      const delta={};
+      for(const key of ['input_tokens','cached_input_tokens','cache_write_input_tokens','output_tokens']) {
+        if(Number.isFinite(total[key])) delta[key]=Math.max(0,total[key]-(reset ? 0 : previous[key] || 0));
+      }
+      if((delta.input_tokens || 0) + (delta.output_tokens || 0) > 0) {
+        const last=p.info.last_token_usage;
+        const long=last && last.input_tokens===delta.input_tokens && last.input_tokens>272000;
+        const amount=estimate(model,delta,Boolean(long));
+        if(amount===null) unknown=true;
+        else { cost+=amount; priced=true; }
+      }
+      previous=total;
+      tokens=Math.max(tokens,Number(total.total_tokens)||0);
+    }
+  }
+  if(!meta?.id || !Number.isFinite(Date.parse(meta.timestamp))) return null;
+  return {key:meta.id,parent:meta.parent_thread_id || '',started:meta.timestamp,project:meta.cwd || 'Unknown',name:meta.id,
+    model, turns,tokens,agentMinutes:ms/60000,cost:priced && !unknown ? cost : null,reuse:null,tests:'',level:''};
+}
+async function render(home, cache = new Map()) {
+  const tasks=[];
+  const present=new Set();
+  for(const file of [...list(path.join(home,'sessions')), ...list(path.join(home,'archived_sessions'))]) {
+    try {
+      present.add(file);
+      const stat=fs.statSync(file), signature=stat.size+':'+stat.mtimeMs;
+      let entry=cache.get(file);
+      if(!entry || entry.signature!==signature) {
+        entry={signature,task:await readSession(file)};
+        cache.set(file,entry);
+      }
+      if(entry.task) tasks.push(entry.task);
+    } catch(e) { console.error('Skipped unreadable session:',e.message); }
+  }
+  for(const file of cache.keys()) if(!present.has(file)) cache.delete(file);
+  const unique=new Map();
+  for(const t of tasks) {
+    const old=unique.get(t.key);
+    if(!old || t.turns>old.turns || t.turns===old.turns && t.tokens>old.tokens) unique.set(t.key,t);
+  }
+  const {boardHtml}=await import('../hooks/band/board.ts');
+  const titles=new Map();
+  try {
+    const index=await fs.promises.readFile(path.join(home,'session_index.jsonl'),'utf8');
+    for(const line of index.split(/\r?\n/)) {
+      try { const entry=JSON.parse(line); if(entry.id && entry.thread_name) titles.set(entry.id,entry.thread_name); } catch {}
+    }
+  } catch {}
+  const metadata=Object.fromEntries([...unique.values()].map(t=>[t.key,{
+    kind:t.parent ? 'child' : 'chat', parent:t.parent || undefined, title:titles.get(t.key) || t.name
+  }]));
+  const html=boardHtml([...unique.values()],Date.now(),JSON.stringify(metadata))
+    .replace('<p id="subtitle"></p>','<p id="subtitle"></p><small>Costs are estimated at standard API rates in USD. Subscription charges may differ. Unpriced models are excluded.</small>');
+  return html;
+}
+async function generate(home, output) {
+  const html=await render(home);
+  fs.mkdirSync(path.dirname(output),{recursive:true});
+  fs.writeFileSync(output,html,{mode:0o600});
+  return output;
+}
+module.exports={list,readSession,render,generate};
+if(require.main===module) (async()=>{
+  const home=process.env.CODEX_HOME || path.join(os.homedir(),'.codex');
+  const output=path.resolve(process.argv[2] || path.join(home,'ponytail-board.html'));
+  await generate(home,output);
+  console.log(output);
+  if(!process.argv[2]) {
+    const [cmd,args]=process.platform==='win32' ? ['rundll32.exe',['url.dll,FileProtocolHandler',output]] :
+      process.platform==='darwin' ? ['open',[output]] : ['xdg-open',[output]];
+    execFile(cmd,args,e=>{if(e){console.error(e.message);process.exitCode=1;}});
+  }
+})().catch(e=>{console.error(e.message);process.exitCode=1;});
