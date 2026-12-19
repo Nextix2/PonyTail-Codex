@@ -53,15 +53,30 @@ Review and trust the plugin hooks when prompted,
 then start a new session. Disable any other Ponytail plugin to avoid
 competing hooks.
 
-For an existing GitHub marketplace installation, run
-`codex plugin marketplace upgrade ponytail-local` followed by
-`codex plugin add ponytail-codex@ponytail-local`.
-
 For a local checkout, add the repository directory instead:
 
 ```powershell
 codex plugin marketplace add "C:\path\to\PonyTail-Codex"
 ```
+
+## Update
+
+For a GitHub marketplace installation, run these commands in PowerShell
+
+```powershell
+codex plugin marketplace upgrade ponytail-local
+codex plugin add ponytail-codex@ponytail-local
+```
+
+For a ZIP installation, [download the latest ZIP](https://github.com/Nextix2/PonyTail-Codex/archive/refs/heads/main.zip)
+and replace the files in the original extracted folder. Then run
+`codex plugin add ponytail-codex@ponytail-local` in PowerShell.
+
+For a Git checkout, pull the latest changes in the checkout, then run the same
+plugin add command.
+
+Restart Codex after updating and review any hook prompts. If the live board is
+running, stop it with Ctrl+C and start it again from the Ponytail board skill.
 
 ## Use
 
