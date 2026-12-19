@@ -28,3 +28,8 @@ approval requirements for creating branches or PRs.
 For board, follow `../ponytail-board/SKILL.md` when a local executor and
 Codex session files are available. Otherwise explain that the live board
 requires local execution and local Codex logs. Never invent session metrics.
+
+For `/ponytail band [on|off|status|import]` or `Ponytail band ...`,
+follow `../ponytail-band/SKILL.md`. For `/ponytail default <level>`,
+use the trusted Codex hook to save the default for new sessions. If hooks
+are unavailable, explain that only the current conversation can be changed.

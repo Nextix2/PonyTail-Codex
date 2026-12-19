@@ -90,6 +90,17 @@ Select a skill from Codex’s `$` picker. Examples
 | `$ponytail-codex:ponytail-task-to-pr` | Run the reviewed PR workflow |
 | `$ponytail-codex:ponytail-help` | Show command help |
 | `$ponytail-codex:ponytail-command` | Route a slash-style or plain-text command |
+| `$ponytail-codex:ponytail-band on` | Enable the compact response footer |
+| `$ponytail-codex:ponytail-band off` | Disable the footer |
+| `$ponytail-codex:ponytail-band status` | Check the footer setting |
+| `$ponytail-codex:ponytail-band import` | Include local Claude sessions in the board |
+| `$ponytail-codex:ponytail-band import off` | Stop including Claude sessions |
+
+Use `$ponytail-codex:ponytail default full` to save a default mode for
+new sessions. Replace `full` with `lite`, `ultra` or `off` as needed.
+The response footer requires trusted hooks. Codex does not expose a native
+prompt band or plugin slash-menu entries. Claude import is opt-in and reads
+local logs without uploading them. Imported cost and agent time are unknown.
 
 Mode switching requires trusted hooks. PR workflows require Git and access
 to the repository and its PR tooling.

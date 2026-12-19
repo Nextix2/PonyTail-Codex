@@ -20,6 +20,7 @@ const {
   writeHookOutput,
 } = require('./ponytail-runtime');
 const { getPonytailInstructions } = require('./ponytail-instructions');
+const codexBand = require('./codex-band');
 
 let input = '';
 let done = false;
@@ -30,7 +31,8 @@ function finish() {
   try {
     // Strip UTF-8 BOM some shells prepend when piping (breaks JSON.parse)
     const data = JSON.parse(input.replace(/^\uFEFF/, ''));
-    const prompt = (data.prompt || '').trim().toLowerCase();
+    const prompt = (data.prompt || '').trim().toLowerCase()
+      .replace(/^[$/]ponytail-codex:ponytail-band(?=\s|$)/, '/ponytail band');
 
     // Cursor with the always-on rule in the workspace: no hook can change or
     // switch off a rule, so answer the command with the notice instead of
@@ -81,6 +83,24 @@ function finish() {
           // Qoder still needs this turn's ruleset: the block below folds the
           // notice into it. mode stays null, so the session level is untouched.
           if (!isQoder) return; // don't fall through to the session-mode switch
+        }
+        if (isCodex && arg === 'band') {
+          if (parts[2] === 'import') {
+            writeHookOutput('UserPromptSubmit', readMode() || 'off',
+              'PONYTAIL IMPORT: follow the ponytail-band skill to enable local Claude import and open the board.');
+            return;
+          }
+          const action = parts[2] || 'toggle';
+          if (!['on', 'off', 'toggle', 'status'].includes(action)) {
+            writeHookOutput('UserPromptSubmit', readMode() || 'off', 'Use /ponytail band on|off|status|import.');
+            return;
+          }
+          const on = action === 'status' ? codexBand.enabled(process.env.PLUGIN_DATA)
+            : codexBand.setBand(process.env.PLUGIN_DATA, action);
+          writeHookOutput('UserPromptSubmit', readMode() || 'off',
+            'PONYTAIL CODEX BAND: response footer ' + (on ? 'on' : 'off') +
+            '. Confirm briefly. The mode is unchanged.');
+          return;
         }
         // `/ponytail band [on|off]` shows or hides the band above the Claude Code
         // prompt (hooks/band reads this flag). It outlives the session; absent = shown.
@@ -170,6 +190,13 @@ function finish() {
 
       deactivated = true;
       writeHookOutput('UserPromptSubmit', 'off', 'PONYTAIL MODE OFF');
+    }
+
+    if (isCodex && !modeSwitched && !deactivated && !/^[/@$]ponytail/.test(prompt) &&
+        codexBand.enabled(process.env.PLUGIN_DATA)) {
+      writeHookOutput('UserPromptSubmit', readMode() || 'off',
+        'Ponytail response footer is enabled. End the response with a short line: Ponytail · ' +
+        (readMode() || 'off') + '. Omit it if the user requests exact output.');
     }
 
     // Qoder has no SessionStart event, so UserPromptSubmit does double duty:

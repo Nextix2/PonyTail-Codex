@@ -6,7 +6,10 @@ const {createHash}=require('node:crypto');
 const {list,render}=require('./codex-board.cjs');
 
 function fingerprint(home) {
-  const files=[...list(path.join(home,'sessions')),...list(path.join(home,'archived_sessions')),path.join(home,'session_index.jsonl')].sort();
+  const claude=require('./claude-import.cjs');
+  const files=[...list(path.join(home,'sessions')),...list(path.join(home,'archived_sessions')),
+    path.join(home,'session_index.jsonl'),path.join(home,'ponytail-claude-import'),
+    ...(claude.enabled(home) ? claude.files() : [])].sort();
   const hash=createHash('sha256');
   for(const file of files) {
     try { const s=fs.statSync(file); hash.update(file+':'+s.size+':'+s.mtimeMs+'\n'); } catch {}

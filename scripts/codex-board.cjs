@@ -56,6 +56,19 @@ async function render(home, cache = new Map()) {
       if(entry.task) tasks.push(entry.task);
     } catch(e) { console.error('Skipped unreadable session:',e.message); }
   }
+  const claude=require('./claude-import.cjs');
+  if(claude.enabled(home)) for(const file of claude.files()) {
+    try {
+      const key='claude:'+file, stat=fs.statSync(file), signature=stat.size+':'+stat.mtimeMs;
+      present.add(key);
+      let entry=cache.get(key);
+      if(!entry || entry.signature!==signature) {
+        entry={signature,task:await claude.readClaude(file)};
+        cache.set(key,entry);
+      }
+      if(entry.task) tasks.push(entry.task);
+    } catch(e) { console.error('Skipped unreadable Claude session:',e.message); }
+  }
   for(const file of cache.keys()) if(!present.has(file)) cache.delete(file);
   const unique=new Map();
   for(const t of tasks) {
