@@ -53,6 +53,27 @@ codex plugin marketplace add "C:\path\to\PonyTail-Codex"
 
 ## Use
 
+### ChatGPT desktop
+
+Select the plugin’s **ponytail-command** skill with `@`, then type a command
+in the message, for example `@ponytail-command review this code` or
+`@ponytail-command full`. Plain messages such as `Ponytail audit this repo`
+also work when the skill is available.
+
+The dispatcher understands slash-style text such as `/ponytail-review` and
+`/ponytail ultra` when the host lets you send it. ChatGPT controls its slash
+menu and does not provide a plugin API for registering custom slash entries.
+In ChatGPT, mode applies to the current conversation. Local dashboard and
+repository operations require the corresponding local tools and files.
+
+ChatGPT plugin availability depends on your account and the Plugins
+Directory. For local desktop testing, add the marketplace below, restart the
+desktop app and select Ponytail Local if your client exposes local plugins.
+The bundled lifecycle hooks are Codex-only. Public directory submission
+requires removing hooks and following OpenAI's plugin submission process.
+
+### Codex
+
 Select a skill from Codex’s `$` picker. Examples
 
 | Skill | Purpose |
@@ -68,6 +89,7 @@ Select a skill from Codex’s `$` picker. Examples
 | `$ponytail-codex:ponytail-gain` | Show the upstream benchmark |
 | `$ponytail-codex:ponytail-task-to-pr` | Run the reviewed PR workflow |
 | `$ponytail-codex:ponytail-help` | Show command help |
+| `$ponytail-codex:ponytail-command` | Route a slash-style or plain-text command |
 
 Mode switching requires trusted hooks. PR workflows require Git and access
 to the repository and its PR tooling.

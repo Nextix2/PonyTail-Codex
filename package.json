@@ -1,10 +1,14 @@
 {
   "name": "ponytail-codex",
-  "version": "5.4.0-codex.1",
+  "version": "5.4.0-codex.2",
   "private": true,
   "description": "Ponytail adapted for Codex",
   "license": "MIT",
   "author": "Dietrich Gebert",
-  "engines": { "node": ">=22.18" },
-  "scripts": { "test": "node --test tests/*.test.cjs" }
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.cjs"
+  }
 }
