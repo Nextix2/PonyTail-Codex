@@ -11,6 +11,7 @@ function list(dir) {
 }
 async function readSession(file) {
   let meta, model = '', tokens = 0, turns = 0, ms = 0, cost = 0, priced = false, unknown = false, previous = {};
+  const costDays = {};
   const lines = readline.createInterface({input:fs.createReadStream(file),crlfDelay:Infinity});
   for await (const line of lines) {
     let e; try { e=JSON.parse(line); } catch { continue; }
@@ -30,8 +31,13 @@ async function readSession(file) {
         const last=p.info.last_token_usage;
         const long=last && last.input_tokens===delta.input_tokens && last.input_tokens>272000;
         const amount=estimate(model,delta,Boolean(long));
-        if(amount===null) unknown=true;
-        else { cost+=amount; priced=true; }
+        const date=typeof e.timestamp==='string' && /^\d{4}-\d{2}-\d{2}/.test(e.timestamp) ? e.timestamp.slice(0,10) : meta?.timestamp?.slice(0,10);
+        const bucket=date ? (costDays[date] ||= {cost:null,unpriced:false}) : null;
+        if(amount===null) { unknown=true; if(bucket) bucket.unpriced=true; }
+        else {
+          cost+=amount; priced=true;
+          if(bucket) bucket.cost=(bucket.cost || 0)+amount;
+        }
       }
       previous=total;
       tokens=Math.max(tokens,Number(total.total_tokens)||0);
@@ -39,7 +45,7 @@ async function readSession(file) {
   }
   if(!meta?.id || !Number.isFinite(Date.parse(meta.timestamp))) return null;
   return {key:meta.id,parent:meta.parent_thread_id || '',started:meta.timestamp,project:meta.cwd || 'Unknown',name:meta.id,
-    model, turns,tokens,agentMinutes:ms/60000,cost:priced && !unknown ? cost : null,reuse:null,tests:'',level:''};
+    model, turns,tokens,agentMinutes:ms/60000,cost:priced ? cost : null,costPartial:unknown && priced,costDays,reuse:null,tests:'',level:''};
 }
 async function render(home, cache = new Map()) {
   const tasks=[];

@@ -4,6 +4,25 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {readSession,generate}=require('../scripts/codex-board.cjs');
+
+test('retains priced usage across model changes and groups it by usage day',async()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-cost-'));
+  try {
+    const file=path.join(dir,'session.jsonl');
+    const usage=(timestamp,input,output)=>({timestamp,type:'event_msg',payload:{type:'token_count',
+      info:{total_token_usage:{input_tokens:input,output_tokens:output,total_tokens:input+output}}}});
+    fs.writeFileSync(file,[
+      {type:'session_meta',payload:{id:'test',timestamp:'2026-01-01T00:00:00Z'}},
+      {type:'turn_context',payload:{model:'unknown'}},usage('2026-01-01T01:00:00Z',100,10),
+      {type:'turn_context',payload:{model:'gpt-6-sol'}},usage('2026-01-02T01:00:00Z',1100,110)
+    ].map(JSON.stringify).join('\n'));
+    const row=await readSession(file);
+    assert.equal(row.costPartial,true);
+    assert.ok(Math.abs(row.cost-0.003)<1e-10);
+    assert.deepEqual(row.costDays['2026-01-01'],{cost:null,unpriced:true});
+    assert.equal(row.costDays['2026-01-02'].cost,row.cost);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});
 test('Codex session metrics render in the upstream board',async()=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pt-codex-'));
   try {

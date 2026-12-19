@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ponytail-codex",
-  "version": "5.4.0-codex.5",
+  "version": "5.4.0-codex.6",
   "description": "Ponytail for Codex and ChatGPT, with conversational commands and a local dashboard.",
   "author": {
     "name": "Dietrich Gebert (original Ponytail)",

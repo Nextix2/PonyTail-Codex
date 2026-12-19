@@ -3,7 +3,10 @@
 // https://developers.openai.com/api/docs/models/gpt-5.6-luna
 const rates = {
   'gpt-6-luna': [0.10, 0.01, 0.50],
-  'gpt-5.6-luna': [0.20, 0.02, 1.20]
+  'gpt-5.6-luna': [0.20, 0.02, 1.20],
+  'gpt-6-sol': [2, 0.20, 10],
+  'gpt-6-astra': [10, 1, 50],
+  'gpt-6.1-terra': [1, 0.05, 5]
 };
 function estimate(model, usage, longContext = false) {
   const rate = rates[model?.replace(/-\d{4}-\d{2}-\d{2}$/, '')];

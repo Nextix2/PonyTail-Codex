@@ -25,6 +25,8 @@ export type Task = {
   project: string
   name: string
   cost: number | null
+  costPartial?: boolean
+  costDays?: Record<string, { cost: number | null, unpriced: boolean }>
   turns: number
   agentMinutes: number
   tokens: number
@@ -270,6 +272,16 @@ const APP = `(function () {
     return out.reverse()
   }
   function inDays(list, keys) { return list.filter(function (t) { return keys.indexOf(t.started.slice(0, 10)) >= 0 }) }
+  // Codex usage can occur long after a chat was created. Attribute cost to the usage day.
+  function metricRows(list, keys, metric) {
+    if (metric !== METRICS.cost) return inDays(list, keys)
+    return list.flatMap(function (t) {
+      if (!t.costDays || !Object.keys(t.costDays).length) return inDays([t], keys)
+      return keys.filter(function (k) { return Object.prototype.hasOwnProperty.call(t.costDays, k) }).map(function (k) {
+        return Object.assign({}, t, { started: k + 'T12:00:00Z', cost: t.costDays[k].cost, costPartial: t.costDays[k].unpriced && t.costDays[k].cost !== null })
+      })
+    })
+  }
   function perDay(list, keys, pick) { return keys.map(function (k) { return total(list.filter(function (t) { return t.started.slice(0, 10) === k }), pick) }) }
   function avg(values, r) { return values.map(function (_, i) { var a = values.slice(Math.max(0, i - r), i + r + 1); return a.reduce(add, 0) / a.length }) }
   // Monotone cubic through the points (as d3's curveMonotoneX): flat at peaks and valleys, never past a point.
@@ -401,11 +413,13 @@ const APP = `(function () {
     var list = scope(), n = span(), keys = days(n), wrap = byId('kpis'); wrap.textContent = ''
     var cur = inDays(list, keys), prev = state.period ? inDays(list, days(2 * n).slice(0, n)) : []
     KPI.forEach(function (k, i) {
-      var M = METRICS[k[0]], v = metricTotal(cur, M), p = metricTotal(prev, M)
+      var M = METRICS[k[0]], current = metricRows(list, keys, M), previous = state.period ? metricRows(list, days(2 * n).slice(0, n), M) : []
+      var v = metricTotal(current, M), p = metricTotal(previous, M)
       var card = h('div', 'card kpi'), value = h('div', 'kpi-value num', v === null ? 'Unknown' : M.fmt(v)); card.style.setProperty('--k', k[2])
       if (v !== null && p > 0) { var pct = Math.round((v - p) / p * 100); value.append(h('span', 'delta ' + (pct >= 0 ? 'up' : 'down'), (pct >= 0 ? '↑' : '↓') + Math.abs(pct) + '%')) }
       var note = !state.period ? 'all time' : v !== null && p > 0 ? 'vs previous ' + n + ' days' : 'last ' + n + ' days'
-      var series = M === METRICS.sessions && isOverview() ? keys.map(function (day) { return threadCount(inDays(list, [day])) }) : perDay(list, keys, M.pick)
+      if (M === METRICS.cost && current.some(function (t) { return t.cost === null || t.costPartial })) note += ' · known prices only'
+      var series = M === METRICS.sessions && isOverview() ? keys.map(function (day) { return threadCount(inDays(list, [day])) }) : perDay(current, keys, M.pick)
       card.append(h('div', 'kpi-label', M.label), value, h('div', 'kpi-note', note), sparkline(series, i, k))
       wrap.append(card)
     })
@@ -418,7 +432,7 @@ const APP = `(function () {
     var defs = svg('defs', {}, box); blur(defs, 'sglow', 10)
     var shown = names
     var projects = shown.filter(function (p) { return !state.hidden[p] })
-    var cur = inDays(list, keys).filter(function (t) { return !state.hidden[t.project] })
+    var cur = metricRows(list, keys, M).filter(function (t) { return !state.hidden[t.project] })
     byId('chart-sub').textContent = M.label + (state.period ? ', last ' + n + ' days' : ', all time')
     var selectedTotal = metricTotal(cur, M)
     byId('chart-total').textContent = selectedTotal === null ? 'Unknown' : M.fmt(selectedTotal)
@@ -494,26 +508,32 @@ const APP = `(function () {
     t.snapshots.forEach(function (s) { var line = h('div', 'run', s.project); line.append(stats(s)); box.append(line) })
   }
   function summary(item, keys) {
+    var pricedRows = metricRows(item.rows, keys, METRICS.cost)
     var rows = inDays(item.rows, keys)
+    if (!rows.length) rows = item.rows.filter(function (t) { return metricRows([t], keys, METRICS.cost).length })
     if (!rows.length) return
     var main = rows[0], agents = rows.flatMap(function (t) { return t.agents || [] })
     var tests = rows.every(function (t) { return t.tests === main.tests }) ? main.tests : 'mixed'
     var model = rows.every(function (t) { return t.model === main.model }) ? main.model : ''
     return { name: item.label, node: item, project: main.project, started: first(rows), model: model,
       turns: total(rows, function (t) { return t.turns }), agentMinutes: total(rows, function (t) { return t.agentMinutes }),
-      tokens: total(rows, METRICS.tokens.pick), cost: costSummary(rows).total, tests: tests, level: main.level,
+      tokens: total(rows, METRICS.tokens.pick), cost: costSummary(pricedRows).total, tests: tests, level: main.level,
       snapshots: main.snapshots, runs: item.kind === 'batch' && rows.length, agents: agents.length ? agents : undefined }
   }
 
   function table() {
     var body = byId('rows'), q = state.q.trim().toLowerCase(), keys = days(span())
     body.textContent = ''; body.closest('.table-wrap').scrollTop = 0
-    var item = state.node, rows = inDays(scope(), keys), list
+    var item = state.node, rows = scope().filter(function (t) {
+      return inDays([t], keys).length || metricRows([t], keys, METRICS.cost).length
+    }), list
     var grouped = isOverview() || item.kind === 'all' || item.kind === 'benchmarks'
     if (grouped) {
       var groups = new Set(rows.map(function (t) { return t.group || (t.root || t).node }))
       list = Array.from(groups, function (n) { return summary(n, keys) })
-    } else list = rows
+    } else list = rows.map(function (t) {
+      return Object.assign({}, t, { cost: costSummary(metricRows([t], keys, METRICS.cost)).total })
+    })
     function matches(n) {
       var active = inDays(n.rows, keys)
       if (active.some(rowMatches)) return true
@@ -639,7 +659,7 @@ const APP = `(function () {
     var label = state.node.kind === 'project' ? state.node.label : isOverview() ? plural(projects.length, 'project') : byId('crumb').textContent
     byId('c-scope').textContent = label + ' · ' + (state.period ? 'last ' + n + ' days' : 'all time')
     ;['time', 'cost', 'tokens', 'sessions'].forEach(function (key) {
-      var m = METRICS[key], value = metricTotal(cur, m)
+      var m = METRICS[key], value = metricTotal(metricRows(scope(), keys, m).filter(function (t) { return !state.hidden[t.project] }), m)
       byId('c-' + key).textContent = value === null ? 'Unknown' : m.fmt(value)
     })
     byId('c-sessions').previousElementSibling.textContent = METRICS.sessions.label
@@ -666,7 +686,7 @@ const APP = `(function () {
     tree.projects.concat(tree.more).some(find)
   }
   function render() {
-    names = Array.from(new Set(inDays(scope(), days(span())).map(function (t) { return t.project })))
+    names = Array.from(new Set(inDays(scope(), days(span())).concat(metricRows(scope(), days(span()), METRICS.cost)).map(function (t) { return t.project })))
     sidebar(); header(); kpis(); chart(); table(); heat(); card()
   }
 
@@ -805,7 +825,7 @@ export function boardHtml(tasks: Task[], now: number, metadata = '', projects: {
 <div class="heroes"><div><div class="hero-label"><i style="color:#5fe08a">✦</i>Active days</div><div class="hero-value num" id="h-active"></div><div class="hero-sub" id="h-active-sub"></div></div>
 <div><div class="hero-label"><i style="color:#ffd166">◆</i>Streak</div><div class="hero-value num" id="h-streak"></div><div class="hero-sub" id="h-streak-sub"></div></div></div><div id="facts"></div></section>
 </div>
-<footer>Measured by ponytail's band in Claude Code. Cost is the API-priced cost Claude Code reports (/cost), not a bill. Subagent details never add to the saved total. Separate subagent prices are unavailable.</footer>
+<footer>Codex costs are estimates from recorded token usage at standard API rates in USD. Costs are grouped by usage day. Unpriced models are excluded from totals. Subscription charges may differ.</footer>
 </main></div>
 <dialog id="share-dialog"><div class="dlg-head"><b>Share card</b><div class="dlg-actions"><button type="button" class="btn" id="save-png">Save PNG</button><button type="button" class="btn" id="save-svg">Save SVG</button><button type="button" class="btn" id="share-close">Close</button></div></div><div class="dlg-body">${CARD}</div></dialog>
 <script type="application/json" id="board-data">${json({ now, tasks: threads(tasks, metadata), projects })}</script>
